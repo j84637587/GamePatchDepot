@@ -2,24 +2,29 @@ namespace GamePatchDepot.Tests;
 
 public sealed class CandidateAndRollbackTests
 {
+    private const string LegacyBase = "2026.09.23.1";
+    private const string MissingBase = "2026.09.22.1";
+    public static TheoryData<string?> BaseReleases => new() { null, LegacyBase, MissingBase };
+
+    private static async Task CreateLegacyBaseAsync(TestProject project, bool nxOnly)
+    {
+        await project.CreateCandidateAsync(LegacyBase, 1,
+            new Dictionary<string, byte[]> { ["UI.nx"] = [1] });
+        await new ReleaseBuilder(project.Context, project.Signer).BuildAsync(LegacyBase);
+        await project.MarkAsLegacyProtocolAsync(LegacyBase, nxOnly: nxOnly);
+    }
+
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Build_RejectsManuallyRelabeledNxCandidate(bool legacyBase)
+    [MemberData(nameof(BaseReleases))]
+    public async Task Build_RejectsManuallyRelabeledNxCandidate(string? baseReleaseId)
     {
         await using TestProject project = await TestProject.CreateAsync(["UI.nx"]);
         ReleaseBuilder builder = new(project.Context, project.Signer);
-        if (legacyBase)
-        {
-            await project.CreateCandidateAsync("2026.09.23.1", 1,
-                new Dictionary<string, byte[]> { ["UI.nx"] = [1] });
-            await builder.BuildAsync("2026.09.23.1");
-            await project.MarkAsLegacyProtocolAsync("2026.09.23.1", nxOnly: true);
-        }
+        if (baseReleaseId == LegacyBase) await CreateLegacyBaseAsync(project, nxOnly: true);
         string candidate = await project.CreateCandidateAsync("2026.09.23.2", 2,
             new Dictionary<string, byte[]> { ["UI.nx"] = [2] },
             changes: [new ReleaseChange { Path = "UI.nx" }],
-            baseReleaseId: legacyBase ? "2026.09.23.1" : null);
+            baseReleaseId: baseReleaseId);
         string infoPath = Path.Combine(candidate, "release-info.json");
         var info = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(infoPath))!;
         info["schemaVersion"] = 1;
@@ -59,25 +64,18 @@ public sealed class CandidateAndRollbackTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Prepare_NxOnlyCannotIntroduceReadyProtocol(bool legacyBase)
+    [MemberData(nameof(BaseReleases))]
+    public async Task Prepare_NxOnlyCannotIntroduceReadyProtocol(string? baseReleaseId)
     {
         await using TestProject project = await TestProject.CreateAsync(["UI.nx"]);
         string source = Path.Combine(project.Root, "source");
         Directory.CreateDirectory(source);
         await File.WriteAllBytesAsync(Path.Combine(source, "UI.nx"), [9]);
-        if (legacyBase)
-        {
-            await project.CreateCandidateAsync("2026.09.23.1", 1,
-                new Dictionary<string, byte[]> { ["UI.nx"] = [1] });
-            await new ReleaseBuilder(project.Context, project.Signer).BuildAsync("2026.09.23.1");
-            await project.MarkAsLegacyProtocolAsync("2026.09.23.1");
-        }
+        if (baseReleaseId == LegacyBase) await CreateLegacyBaseAsync(project, nxOnly: false);
         var error = await Assert.ThrowsAsync<PatchPublisherException>(() =>
             new CandidatePreparer(project.Context, new ReleaseCatalog(project.Context, project.Signer)).PrepareAsync(
                 "2026.09.23.2", 2, source, new Dictionary<string, string>(), "NX only",
-                baseReleaseId: legacyBase ? "2026.09.23.1" : null));
+                baseReleaseId: baseReleaseId));
         Assert.Contains("--full-client", error.Message);
         Assert.False(Directory.Exists(project.Context.CandidatePath("2026.09.23.2")));
     }
