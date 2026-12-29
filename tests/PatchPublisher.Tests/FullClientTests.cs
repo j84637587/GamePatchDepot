@@ -150,23 +150,13 @@ public sealed class FullClientTests
         await File.WriteAllTextAsync(infoPath, info.ToJsonString());
         error = await Assert.ThrowsAsync<PatchPublisherException>(() => builder.BuildAsync("2026.09.26.2"));
         Assert.Contains("未記錄遊戲主程式", error.Message);
+        Assert.False(File.Exists(project.Context.ManifestPath("2026.09.26.2")));
         info["baseReleaseId"] = null;
         await File.WriteAllTextAsync(infoPath, info.ToJsonString());
         var (manifest, report) = await builder.BuildAsync("2026.09.26.2");
         Assert.Equal(2, manifest.Files.Count);
         Assert.Equal(1, report.NewLocalChunkCount); // unchanged NX reuses its existing chunk.
     }
-
-    [Theory]
-    [InlineData("../outside.dll")]
-    [InlineData("C:/game.exe")]
-    [InlineData("dir/file:stream")]
-    [InlineData("dir/CON.txt")]
-    [InlineData("dir/file.")]
-    [InlineData("dir//file")]
-    [InlineData("dir/file ")]
-    public void InvalidWindowsPathsAreRejected(string path) =>
-        Assert.Throws<PatchPublisherException>(() => PathPolicy.ValidateInstallPath(path));
 
     [Fact]
     public async Task DiscardFullClientCandidatePreservesSourceAndCanPrepareAgain()

@@ -52,8 +52,15 @@ public sealed class SecurityAndGcTests
 
     [Theory]
     [InlineData("../evil.nx")]
+    [InlineData("../outside.dll")]
     [InlineData("C:\\evil.nx")]
     [InlineData("folder/../../evil.nx")]
+    [InlineData("C:/game.exe")]
+    [InlineData("dir/file:stream")]
+    [InlineData("dir/CON.txt")]
+    [InlineData("dir/file.")]
+    [InlineData("dir//file")]
+    [InlineData("dir/file ")]
     public void PathPolicy_RejectsUnsafePaths(string path)
     {
         Assert.Throws<PatchPublisherException>(() => PathPolicy.ValidateInstallPath(path));
